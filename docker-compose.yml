@@ -1,0 +1,31 @@
+version: '3.8'
+
+services:
+  # 1. Servis: PostgreSQL Zaman Serisi Veritabanımız
+  timeseries_db:
+    image: postgres:15-alpine
+    container_name: market_data_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: ${DB_USER:-postgres_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-super_secret_password_123}
+      POSTGRES_DB: ${DB_NAME:-market_data_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  # 2. Servis: Bizim Asenkron Python WebSocket Botumuz
+  ingestion_app:
+    build: .
+    container_name: async_ingestion_app
+    restart: on-failure
+    depends_on:
+      - timeseries_db
+    env_file:
+      - .env
+    volumes:
+      - .:/app
+
+volumes:
+  postgres_data:
