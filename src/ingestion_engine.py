@@ -7,6 +7,7 @@ import os  # Used for operating system interactions (reading paths/env)
 import sys  # Provides system-specific parameters and functions (signal processing)
 from pathlib import Path  # Object-oriented file system paths for tracking directories
 from datetime import datetime  # Crucial for timestamping time-series financial data
+import json  # Used for parsing the raw JSON text strings from the exchange into Python dicts
 
 # ==============================================================================
 # THIRD-PARTY LIBRARY IMPORTS (Installed via requirements.txt)
@@ -16,6 +17,7 @@ import websockets  # Used for establishing real-time data connection with exchan
 import pandas as pd  # Alias 'pd' is standard for data manipulation and analysis
 from loguru import logger  # Modern, structured, and color-coded logging utility
 from dotenv import load_dotenv  # Loads environment variables from a .env file
+import jsonschema  # Optional but standard for advanced enterprise validation (we will use strict dictionary checking)
 
 
 class IngestionEngine:
@@ -151,4 +153,93 @@ class IngestionEngine:
                 logger.error(f"Reconnection attempt #{attempt} failed: {e}")
                 attempt += 1
                 # Double the delay with each failed attempt, up to the maximum limit
-                delay = min(delay * 2, max_delay)queue
+                delay = min(delay * 2, max_delay)
+
+    def _parse_and_validate_trade(self, raw_message: str) -> dict | None:
+        """Parses the raw JSON string from the exchange and validates all strict data fields."""
+        try:
+            # 1. Convert the raw JSON text string into a Python dictionary
+            trade_data = json.loads(raw_message)
+
+            # 2. Extract the 4 critical data fields required from Binance payload
+            symbol = trade_data.get("s")  # Trading pair symbol (e.g., BTCUSDT)
+            price_str = trade_data.get("p")  # Raw string price (e.g., "55000.50")
+            quantity_str = trade_data.get("q")  # Raw string quantity (e.g., "0.0025")
+            event_time = trade_data.get("E")  # Unix timestamp in milliseconds
+
+            # 3. Strict Validation Filter: Ensure none of the critical fields are missing
+            if not all([symbol, price_str, quantity_str, event_time]):
+                logger.warning(
+                    f"Malformed data packet dropped. Missing critical fields: {trade_data}"
+                )
+                return None
+
+            # 4. Type Casting and Clean Payload Preparation (Parsing)
+            parsed_trade = {
+                "symbol": str(symbol),
+                "price": float(price_str),
+                "quantity": float(quantity_str),
+                "timestamp": datetime.fromtimestamp(event_time / 1000.0),
+            }
+
+            return parsed_trade
+
+        # Guard Rails: Exception handlers to prevent engine crashes
+        except json.JSONDecodeError as e:
+            logger.error(f"Failed to decode raw JSON stream message: {e}")
+            return None
+        except ValueError as e:
+            logger.error(f"Data type conversion error during validation: {e}")
+            return None
+
+    async def stream_market_data(self) -> None:
+        """Connects to the market WebSocket stream with an Exponential Backoff recovery strategy."""
+        websocket_url = "wss://stream.binance.com:9443/ws/btcusdt@trade"
+
+        # Initialize backoff variables: start with 1.0 second, cap at 60.0 seconds
+        attempt = 1
+        delay = 1.0
+        max_delay = 60.0
+
+        # The outer loop ensures we attempt reconnection if the connection drops
+        while self.is_running:
+            try:
+                logger.info(
+                    f"Connecting to WebSocket endpoint (Attempt #{attempt}): {websocket_url}"
+                )
+
+                # Establish the live, non-blocking network connection
+                async with websockets.connect(websocket_url) as websocket:
+                    logger.success(
+                        "WebSocket connection established successfully. Listening for live streams..."
+                    )
+
+                    # Reset backoff tracking variables immediately upon a successful connection
+                    attempt = 1
+                    delay = 1.0
+
+                    # The inner loop continuously pulls data from the active stream
+                    while self.is_running:
+                        raw_message = await websocket.recv()
+
+                        # Parse and validate the incoming raw data packet
+                        parsed_message = self._parse_and_validate_trade(raw_message)
+
+                        # Log only if the message successfully passed validation
+                        if parsed_message is not None:
+                            logger.debug(
+                                f"Validated trade payload ready for ingestion: {parsed_message}"
+                            )
+
+            except (websockets.ConnectionClosed, Exception) as e:
+                # Catch connection drops or network failures without crashing the engine
+                logger.warning(f"WebSocket network connection lost or failed: {e}")
+
+                # Check if the engine is still allowed to run before waiting
+                if self.is_running:
+                    logger.info(f"Retrying WebSocket connection in {delay} seconds...")
+                    await asyncio.sleep(delay)
+
+                    # Double the backoff delay for the next attempt, up to the maximum limit
+                    attempt += 1
+                    delay = min(delay * 2, max_delay)
