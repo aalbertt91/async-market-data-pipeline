@@ -31,3 +31,26 @@ class Settings:
 
 # Instantiate the settings object for easy import across the project
 settings = Settings()
+
+BINANCE_TRADE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "e": {"type": "string"},  # Event type
+        "E": {"type": "integer"},  # Event time
+        "s": {"type": "string"},  # Symbol
+        "t": {"type": "integer"},  # Trade ID
+        "p": {"type": "string"},  # Price
+        "q": {"type": "string"},  # Quantity
+        "b": {"type": "integer"},  # Buyer order ID
+        "a": {"type": "integer"},  # Seller order ID
+        "T": {"type": "integer"},  # Trade time
+        "m": {"type": "boolean"},  # Is buyer market maker?
+        "M": {"type": "boolean"},  # Ignore
+    },
+    "required": ["s", "p", "q", "T"],
+}
+
+
+# 💡 STAGE 5.2: Alert System Thresholds
+VOLATILITY_THRESHOLD: float = float(os.getenv("VOLATILITY_THRESHOLD", 50.0))
+VWAP_DEVIATION_THRESHOLD: float = float(os.getenv("VWAP_DEVIATION_THRESHOLD", 0.02))
