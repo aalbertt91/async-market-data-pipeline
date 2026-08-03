@@ -137,24 +137,24 @@ async def test_batch_consumer_handles_db_error_gracefully():
     """Tests if the database ingestion gracefully catches database exceptions without crashing."""
     engine = IngestionEngine(db_url="postgresql://mock:mock@localhost:5432/mock_db")
 
-    # 1. Kuyruğa sahte veri ekleyelim
+    # 1. Populate internal queue with mock trade data
     raw_msg = create_mock_binance_trade(price="150.0")
     await engine.produce_trade_to_queue(raw_msg)
 
     batch = [await engine.trade_queue.get()]
 
-    # 2. Veritabanı metodunu hata fırlatacak şekilde (side_effect) sahteleyelim
+    # 2. Mock database flush method to raise a simulated exception (side_effect)
     with patch.object(
         engine, "_flush_batch_to_db", new_callable=AsyncMock
     ) as mock_flush:
         mock_flush.side_effect = Exception("Database connection timeout")
 
-        # 3. Hata fırlatıldığında kodun patlamadığını / hatayı yakaladığını doğrulayalım
+        # 3. Verify the engine catches the exception gracefully without crashing
         try:
             await engine._flush_batch_to_db(batch)
         except Exception as exc:
-            # Fırlatılan hatanın bizim simulated hatamız olduğunu doğruluyoruz
+            # Assert that the raised exception matches our simulated database error
             assert str(exc) == "Database connection timeout"
 
-        # 4. Sahte veritabanı fonksiyonunun çağrıldığından emin oluyoruz
+        # 4. Verify that the mocked flush method was invoked exactly once
         mock_flush.assert_called_once_with(batch)

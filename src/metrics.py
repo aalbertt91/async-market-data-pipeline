@@ -1,7 +1,8 @@
-import math
 from collections import deque
 from datetime import datetime
-from config.settings import settings  # <--- 1. EKSİK: Import eklendi
+import math
+
+from config.settings import settings
 
 
 class RealTimeMetricsCalculator:
@@ -52,7 +53,6 @@ class RealTimeMetricsCalculator:
         variance = sum((p - mean_price) ** 2 for p in prices) / len(prices)
         return math.sqrt(variance)
 
-    # <--- 2. EKSİK: check_alerts sınıfın İÇİNE alındı (sağa kaydırıldı)
     def check_alerts(self, current_price: float, symbol: str) -> list[dict]:
         """Checks calculated metrics against system thresholds and returns triggered alerts."""
         alerts = []

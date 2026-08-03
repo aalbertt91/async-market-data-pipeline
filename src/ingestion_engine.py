@@ -1,6 +1,3 @@
-# ==============================================================================
-# STANDARD LIBRARY IMPORTS
-# ==============================================================================
 import asyncio
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -11,9 +8,6 @@ import signal
 import sys
 from typing import Optional
 
-# ==============================================================================
-# THIRD-PARTY LIBRARY IMPORTS
-# ==============================================================================
 import asyncpg
 from dotenv import load_dotenv
 import jsonschema
@@ -21,7 +15,6 @@ from loguru import logger
 import pandas as pd
 import websockets
 
-# Local project imports
 from config.settings import BINANCE_TRADE_SCHEMA, settings
 from src.alert_service import save_alerts_bulk
 from src.metrics import RealTimeMetricsCalculator
@@ -41,7 +34,7 @@ class IngestionEngine:
         self.is_running: bool = True
         self.metrics_calculator = RealTimeMetricsCalculator(window_seconds=60)
 
-        # Bounded Queue for async backpressure
+        # Bounded Queue for async backpressure management
         self.trade_queue: asyncio.Queue = asyncio.Queue(maxsize=queue_maxsize)
         self._background_tasks = set()
 
@@ -55,7 +48,7 @@ class IngestionEngine:
             logger.info("Initializing high-performance PostgreSQL connection pool...")
 
             self.pool = await asyncpg.create_pool(
-                dsn=self.db_url,  # FIXED: Uses self.db_url instead of hardcoded config
+                dsn=self.db_url,
                 min_size=settings.DB_MIN_SIZE,
                 max_size=settings.DB_MAX_SIZE,
                 command_timeout=60.0,
@@ -140,7 +133,7 @@ class IngestionEngine:
 
             try:
                 self.pool = await asyncpg.create_pool(
-                    dsn=self.db_url,  # FIXED: Uses self.db_url
+                    dsn=self.db_url,
                     min_size=settings.DB_MIN_SIZE,
                     max_size=settings.DB_MAX_SIZE,
                     command_timeout=60.0,
@@ -156,7 +149,7 @@ class IngestionEngine:
                 delay = min(delay * 2, max_delay)
 
     def _parse_and_validate_trade(self, raw_message: str) -> dict | None:
-        """Parses raw JSON and validates schema with precise Decimal types."""
+        """Parses raw JSON and validates schema with precise Decimal types for financial accuracy."""
         try:
             trade_data = json.loads(raw_message)
 
@@ -173,7 +166,6 @@ class IngestionEngine:
                 )
                 return None
 
-            # FIXED: Uses Decimal instead of float for financial accuracy
             parsed_trade = {
                 "symbol": str(symbol),
                 "price": Decimal(str(price_str)),
@@ -300,7 +292,7 @@ class IngestionEngine:
                     batch.append(trade_tuple)
 
                 finally:
-                    # FIXED: Mark task done after successfully appending to batch
+                    # Mark queue task complete after batch processing
                     self.trade_queue.task_done()
 
                 if len(batch) >= batch_size_limit:
@@ -354,7 +346,7 @@ class IngestionEngine:
             loop = asyncio.get_running_loop()
             for sig in (signal.SIGINT, signal.SIGTERM):
                 try:
-                    # FIXED: Keeps task reference alive in set to prevent GC collection
+                    # Retain task reference in set to prevent Garbage Collection
                     task = loop.create_task(self.shutdown(sig))
                     self._background_tasks.add(task)
                     task.add_done_callback(self._background_tasks.discard)
@@ -404,7 +396,7 @@ class IngestionEngine:
             except asyncio.TimeoutError:
                 logger.error("Queue draining timed out!")
 
-        # Step 4: FIXED - Wait for Consumer task to complete flushing BEFORE closing DB
+        # Step 4: Ensure Consumer task completes flushing BEFORE closing DB
         if self.consumer_task and not self.consumer_task.done():
             try:
                 await asyncio.wait_for(self.consumer_task, timeout=5.0)
